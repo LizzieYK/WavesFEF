@@ -18,6 +18,10 @@ subjects = ['90044T', 'O4CG76', '3Q3QBS', 'ITVOSG', '0KBHMJ', \
             '3VDR87', 'OMKINR', '8J3GDO', '1AE2SV', 'UYYS7K', \
             '838LU5', 'EA287O', '7LX4FV', '8V1HFB', 'HACKMA', 'JJLYTJ']
 
+subjects_number = [3, 6, 8, 14, 17, \
+                1, 2, 11, 9, 12, \
+                7, 13, 15, 5, 4, 10]
+
 sub_strings_with_block_effect = ['ITVOSG', '0KBHMJ', 'UYYS7K', '8V1HFB']
 sub_strings_without_block_effect = ['90044T', 'O4CG76', '3Q3QBS', 'OMKINR', '8J3GDO', '1AE2SV', '838LU5', 'EA287O', '7LX4FV', 'JJLYTJ']
 
