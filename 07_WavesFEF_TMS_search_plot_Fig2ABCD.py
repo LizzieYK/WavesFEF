@@ -210,7 +210,7 @@ sig_mask_cond2_ft[:, time_idx] = sig_mask_sham
 # %% Figure 2AC: TF plots with significance mask overlay
 ###################################################
 
-colormap = cm.jet
+colormap = cm.RdBu_r
 
 def compute_top2_peaks(spectrum, t_edges, tlim):
     """Find top 2 peaks in summed TF power."""
@@ -247,7 +247,7 @@ def plot_tf_panel(ax, spectrum, sig_mask, title):
         cmap=colormap,
         vmin=vmin,
         vmax=vmax,
-        alpha=0.3
+        alpha=0.5
     )
 
     # Significance overlay
@@ -297,7 +297,7 @@ def add_coi(ax):
     right = max(TMS_latency) + t_half
     y_idx = np.arange(len(freqs)) + 0.5
 
-    ax.fill_betweenx(y_idx, left, right, color='k', alpha=0.08, zorder=5)
+    #ax.fill_betweenx(y_idx, left, right, color='k', alpha=0.08, zorder=5)
     ax.plot(left, y_idx, 'k--', alpha=0.6)
     ax.plot(right, y_idx, 'k--', alpha=0.6)
 
@@ -383,8 +383,8 @@ fig.colorbar(p1, ax=ax1)
 fig.colorbar(p2, ax=ax2)
 
 # ---------- Save ----------
-fig.savefig('Figures/Fig2AC_TF_TMS_vs_Sham.png', facecolor='white')
-fig.savefig('Figures/Fig2AC_TF_TMS_vs_Sham.svg', facecolor='white')
+fig.savefig('Figures/Fig2AC_TF_TMS_vs_Sham_RdBu_r.png', facecolor='white', dpi=300)
+fig.savefig('Figures/Fig2AC_TF_TMS_vs_Sham_RdBu_r.svg', facecolor='white', dpi=300)
 
 
 # %% Figure2B: topoplots of power at selected time-frequency window
