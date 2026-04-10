@@ -486,15 +486,7 @@ rayleigh_test.print_results()
 ################################################
 
 # load individual dprime
-data = loadmat("dprime_Dugue_2019.mat")
-dprime_TMS = data['dprime_fef'] # shape (21,9)
-dprime_shamTMS = data['dprime_vertex'] # shape (21,9)
-dprime_shamTMS_ave = np.mean(dprime_shamTMS, axis=1)
-dprime_diff = dprime_TMS - dprime_shamTMS_ave[:, None] # shape (21,9)
-
-# match participants in dprime_diff with those in WA_diff_array
-idx = np.array(subjects_number) - 1 # convert to 0-based indexing
-dprime_reordered = dprime_diff[idx, :] # shape (16,9)
+dprime_reordered = np.load('dprime_modulation_individuals.npy')# shape (16,9)
 
 # Flatten data
 WA = np.array(WA_diff_mean)  # shape (9, 16)
