@@ -245,6 +245,50 @@ for cond, results, data_shape in [
         vmin=vmin, vmax=vmax,
         alpha=1.0
     )
+    
+    # ---- Half-height (half of max / half of min) crossing lines per frequency ----
+    def find_crossing(tvec, row, half_level, start_idx, direction):
+        """
+        Find the time at which `row` crosses `half_level`, searching from
+        start_idx outward. direction=-1 searches backward (before t=0),
+        direction=+1 searches forward (after t=0). Returns np.nan if no
+        crossing is found. Uses linear interpolation for sub-sample precision.
+        """
+        n = len(row)
+        idx = start_idx
+        while 0 <= idx + direction < n:
+            y0, y1 = row[idx], row[idx + direction]
+            if y0 == half_level:
+                return tvec[idx]
+            if (y0 - half_level) * (y1 - half_level) < 0:
+                t0, t1 = tvec[idx], tvec[idx + direction]
+                frac = (half_level - y0) / (y1 - y0)
+                return t0 + frac * (t1 - t0)
+            idx += direction
+        return np.nan
+
+    tvec = t_edges[:-1] + EEG_stream.p.tdel / 2  # bin centers
+    zero_idx = int(np.argmin(np.abs(tvec)))
+
+    for f in range(T_obs.shape[0]):
+        row = T_obs[f, :]
+        row_max = np.nanmax(row)
+        row_min = np.nanmin(row)
+
+        # pick the dominant polarity for this frequency
+        half_level = row_max / 2 if abs(row_max) >= abs(row_min) else row_min / 2
+
+        t_before = find_crossing(tvec, row, half_level, zero_idx, direction=-1)
+        t_after = find_crossing(tvec, row, half_level, zero_idx, direction=+1)
+
+        if not np.isnan(t_before) and not np.isnan(t_after):
+            y_pos = f + 0.5  # center of the frequency bin row
+            ax.plot(
+                [t_before, t_after], [y_pos, y_pos],
+                color='black', linewidth=1.5, alpha=0.9,
+                marker='|', markersize=8, markeredgewidth=1.5,
+                zorder=8, solid_capstyle='butt',
+            )
 
     # ---- Decorations ----
     ax.axvline(0, color='k', linestyle='-', linewidth=1, alpha=0.7, zorder=7)
@@ -275,5 +319,82 @@ for cond, results, data_shape in [
 
     plt.close(fig)
 
+# %% Figure 4C: TMS vs ShamTMS direct comparison, permutation test
+###################################################
+from mne.stats import permutation_cluster_test
 
-# %%
+fit_TMS_jft = masked_fit_TMS.transpose(1, 0, 2)      # subjects x frequencies x timepoints
+fit_shamTMS_jft = masked_fit_shamTMS.transpose(1, 0, 2)
+
+n_conditions = 2
+n_observations = fit_TMS_jft.shape[0]  # number of subjects
+pval = 0.05  # arbitrary
+dfn = n_conditions - 1
+dfd = n_observations - n_conditions
+thresh = scipy.stats.f.ppf(1 - pval, dfn=dfn, dfd=dfd)
+
+F_obs_diff, clusters_diff, cluster_p_values_diff, H0_diff = permutation_cluster_test(
+    [fit_TMS_jft, fit_shamTMS_jft],
+    out_type="mask",
+    n_permutations=5000,
+    threshold=thresh,
+    tail=0,
+    seed=np.random.default_rng(seed=42),
+)
+
+print("TMS vs ShamTMS cluster p-values:", cluster_p_values_diff)
+
+# %% Figure 4C: TF plot with significance mask overlay
+###################################################
+
+tmin = time_range[0]
+times = np.arange(fit_TMS_jft.shape[2]) * EEG_stream.p.tdel + tmin
+diff = (fit_TMS_jft - fit_shamTMS_jft).mean(axis=0)
+signs = np.sign(diff)
+
+F_obs_diff_plot = np.nan * np.ones_like(F_obs_diff)
+for c, p_val in zip(clusters_diff, cluster_p_values_diff):
+    if p_val <= 0.05:
+        F_obs_diff_plot[c] = F_obs_diff[c] * signs[c]
+
+fig, ax = plt.subplots(1, 1, figsize=(15, 5))
+
+t_edges = tmin + np.arange(fit_TMS_jft.shape[2] + 1) * EEG_stream.p.tdel
+f_edges = np.arange(EEG_stream.p.nFrequencies + 1)
+
+vmax = np.max(np.abs(F_obs_diff))
+vmin = -vmax
+
+# background: all F values in gray/transparent
+pcm = ax.pcolormesh(t_edges, f_edges, F_obs_diff, cmap='jet', shading='auto',
+                     vmin=vmin, vmax=vmax, alpha=0.3)
+
+# overlay significant clusters
+pcm_sig = ax.pcolormesh(t_edges, f_edges, F_obs_diff_plot, cmap='jet', shading='auto',
+                         vmin=vmin, vmax=vmax, alpha=1.0)
+
+ax.axvline(0, color='k', linestyle='-', linewidth=1, alpha=0.7, zorder=7)
+
+# x axis settings
+xticks = np.arange(int(t_edges[0]), int(t_edges[-1]) + 1, 200)
+ax.set_xticks(xticks)
+ax.set_xticklabels(xticks)
+ax.set_xlabel('Time (ms)')
+
+# y axis settings
+ax.set_ylabel('Frequency (Hz)')
+ax.set_yticks(np.arange(EEG_stream.p.nFrequencies)[::4] + 0.5)
+ax.set_yticklabels(EEG_stream.p.freqs[::4])
+
+fig.colorbar(pcm, ax=ax, label='F values')
+
+title = 'WavesFEF_TxF_waveactivity_TMS_vs_ShamTMS_direct_comparison_shifted_to_TMSonset_all_suj'
+fname = 'Figures/' + title.replace(' ', '')
+
+fig.savefig(fname + '.png', facecolor='white', transparent=False)
+fig.savefig(fname + '.svg', facecolor='white', transparent=False)
+
+fig.patch.set_facecolor('white')
+display(fig)
+plt.close(fig)
+

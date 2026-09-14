@@ -314,9 +314,8 @@ plt.show()
 fig.savefig("Figures/Fig6A_WA_with_dprime_overlay_over_TMS_latencies.svg", dpi=300)
 fig.savefig("Figures/Fig6A_WA_with_dprime_overlay_over_TMS_latencies.png", dpi=300)
 
-# %% Figure 6B: FFT + bootstrapping
+# %% Figure 6B: FFT + bootstrapping (per-frequency threshold, all frequencies)
 ###################################################
-
 # Parameters
 n_iterations = 100000
 dt = 0.05  # 50 ms sampling interval
@@ -338,45 +337,45 @@ freqs = fftfreq(len(signal_detrended), d=dt)
 pos_mask = freqs >= 0
 freqs = freqs[pos_mask]
 fft_obs = np.abs(fft_obs[pos_mask])
-freq_mask = (freqs >= 4) & (freqs <= 7)
 
-# Initialize null distribution (store max amplitude per iteration)
-null_max = np.zeros(n_iterations)
+n_freq_bins = len(freqs)
+
+# Initialize null distribution: store the FULL spectrum (all frequencies) per iteration
+null_spectrum = np.zeros((n_iterations, n_freq_bins))
 
 for i in range(n_iterations):
     # Shuffle the latencies independently for each participant
     shuffled = np.array([np.random.permutation(data_array[:, p]) for p in range(n_participants)]).T
-    
+
     # Mean across participants
     mean_shuffled = shuffled.mean(axis=1)
-    
-    # Detrend and zero-pad
+
+    # Detrend
     mean_shuffled -= np.mean(mean_shuffled)
-    padded_shuffled = np.pad(mean_shuffled, (0, n_target - n_latencies), constant_values=0)
-    
+
     # FFT
-    #fft_shuffled = np.abs(fft(padded_shuffled)[pos_mask])
     fft_shuffled = np.abs(fft(mean_shuffled)[pos_mask])
-    
-    # Max across all frequencies
-    null_max[i] = fft_shuffled[freq_mask].max()
 
-# Compute threshold for p < 0.05
-threshold = np.sort(null_max)[int(0.95 * n_iterations)]
+    # store the full spectrum (all frequencies, no theta mask)
+    null_spectrum[i, :] = fft_shuffled
 
-print(f"95% CI threshold (p<0.05): {threshold:.4f}")
+# Compute a threshold FOR EACH FREQUENCY (pointwise, uncorrected)
+threshold_per_freq = np.percentile(null_spectrum, 95, axis=0)
 
-# Plot observed FFT with threshold
+# identify which frequencies exceed their own threshold
+sig_freqs = freqs[fft_obs > threshold_per_freq]
+print("Significant frequencies (uncorrected, pointwise p<0.05):", sig_freqs)
+
+# Plot observed FFT with per-frequency threshold curve
 fig, ax = plt.subplots(figsize=(4, 6))
 ax.plot(freqs, fft_obs, label="Observed FFT")
-ax.axhline(threshold, color='black', linestyle='--', linewidth=2, label="95% threshold")
+ax.plot(freqs, threshold_per_freq, color='black', linestyle='--',
+        linewidth=2, label="95% threshold (per frequency)")
 ax.set_xlim(-1, 10)
 ax.set_ylim(0, 0.08)
 ax.set_ylabel("Amplitude", fontdict={'fontname': 'Arial', 'fontweight': 'bold', 'fontsize': 14})
 ax.set_xlabel('Frequency (Hz)', fontdict={'fontname': 'Arial', 'fontweight': 'bold', 'fontsize': 14})
-# Increase the size of the x-ticks' labels
 ax.tick_params(axis='x', labelsize=12)
-# Remove the outside box (spines)
 ax.spines['top'].set_visible(False)
 ax.spines['right'].set_visible(False)
 ax.spines['left'].set_visible(True)
@@ -482,17 +481,26 @@ rayleigh_test = RayleighTest(all_phases)
 rayleigh_test.run_test()
 rayleigh_test.print_results()
 
-# %% Figure 6C: Scatter plot of TW vs dprime across participants, collapsed across latencies
+# %% Figure 6C: Scatter plot of WA vs dprime, one point per participant (averaged across latencies)
 ################################################
-
 # load individual dprime
-dprime_reordered = np.load('dprime_modulation_individuals.npy')# shape (16,9)
+data = loadmat("dprime_Dugue_2019.mat")
+dprime_TMS = data['dprime_fef']         # shape (21,9)
+dprime_shamTMS = data['dprime_vertex']  # shape (21,9)
+dprime_shamTMS_ave = np.mean(dprime_shamTMS, axis=1)
+dprime_diff = dprime_TMS - dprime_shamTMS_ave[:, None]  # shape (21,9)
 
-# Flatten data
+# match participants in dprime_diff with those in WA_diff_array
+idx = np.array(subjects_number) - 1  # convert to 0-based indexing
+dprime_reordered = dprime_diff[idx, :]  # shape (16,9)
+
+# WA
 WA = np.array(WA_diff_mean)  # shape (9, 16)
 WA = WA.T  # shape (16, 9)
-x = WA.flatten()
-y = dprime_reordered.flatten()
+
+# --- KEY CHANGE: average across latencies (axis=1) to get one value per participant ---
+x = np.mean(WA, axis=1)              # shape (16,)
+y = np.mean(dprime_reordered, axis=1)  # shape (16,)
 
 # Compute Pearson correlation
 pearsons_r, p_value = stats.pearsonr(x, y)
@@ -515,30 +523,226 @@ ci = t_val * residual_std * np.sqrt(
 
 # scatter plot with regression line and confidence band
 fig = plt.figure(figsize=(4, 5))
-
 # Scatter
-plt.scatter(x, y, alpha=0.5, color='gray', edgecolor='black')
-
+plt.scatter(x, y, alpha=0.7, color='gray', edgecolor='black', s=60)
 # Regression line
 plt.plot(x_fit, y_fit, linewidth=2, color='black', label=f"Fit: y={slope:.2f}x+{intercept:.2f}")
-
 # Confidence band
 plt.fill_between(x_fit, y_fit - ci, y_fit + ci, alpha=0.3, color='gray')
 
 # Labels and title
-plt.xlabel("WA across participants and latencies", fontsize=11)
-plt.ylabel("d' across participants and latencies", fontsize=11)
-plt.title(f"r = {pearsons_r:.3f}, p = {p_value:.3e}", fontsize=12)
+plt.xlabel("WA (participant mean, across latencies)", fontsize=11)
+plt.ylabel("d' (participant mean, across latencies)", fontsize=11)
+plt.title(f"r = {pearsons_r:.3f}, p = {p_value:.3e}, n = {n}", fontsize=12)
 
 # Clean up axes for publication
 plt.tick_params(axis='both', which='major', labelsize=10)
 for spine in ['top', 'right']:
     plt.gca().spines[spine].set_visible(False)
-
 plt.tight_layout()
 plt.show()
-fig.savefig('Figures/Fig6C_WA_vs_dprime_scatter.svg', dpi=300)
-fig.savefig('Figures/Fig6C_WA_vs_dprime_scatter.png', dpi=300)
+fig.savefig('Figures/Fig6C_WA_vs_dprime_scatter_subjectlevel.svg', dpi=300)
+fig.savefig('Figures/Fig6C_WA_vs_dprime_scatter_subjectlevel.png', dpi=300)
 
+# %% double check the correlation for theta power
+################################################
+
+n_bins = 9
+latency_bins = np.linspace(25, 475, n_bins + 1)
+
+# Containers across subjects
+POW_TMS_allbins = [[] for _ in range(n_bins)]
+POW_sham_allbins = [[] for _ in range(n_bins)]
+
+n_freqs = len(EEG_stream.p.freqs)
+first_half = first_n_trials * n_freqs
+
+baseline = (-1000, -600)  # baseline window in ms
+
+for subject in EEG_stream.p.sub_strings:
+
+    # load lpow_Cts
+    lpow_Cts = np.load(EEG_stream.p.output_path + subject + '_lpow_Cts.npy')
+    # convert fake log-power to power
+    power_Cts = (10 ** lpow_Cts) ** 2
+
+    # separate TMS and ShamTMS
+    power_TMS_fct = power_Cts[:first_half, :, :].mean(2).reshape(n_freqs, first_n_trials, -1)
+    power_shamTMS_fct = power_Cts[first_half:, :, :].mean(2).reshape(n_freqs, first_n_trials, -1)
+
+    # load behav data: TMS
+    metadata_TMS_fname = data_path + 'metadata/' + subject + '_TMS_Condition_1_metadata_withBlock.csv'
+    metadata_TMS = pd.read_csv(metadata_TMS_fname)
+    metadata_TMS = metadata_TMS.iloc[:first_n_trials, :]
+    TMS_onset_samples = metadata_TMS['TMS_onset_samples'].to_numpy()
+
+    metadata_shamTMS_fname = data_path + 'metadata/' + subject + '_TMS_Condition_2_metadata_withBlock.csv'
+    metadata_shamTMS = pd.read_csv(metadata_shamTMS_fname)
+    metadata_shamTMS = metadata_shamTMS.iloc[:first_n_trials, :]
+    shamTMS_onset_samples = metadata_shamTMS['TMS_onset_samples']
+
+    # fix nan in 3VDR87
+    if subject == '3VDR87':
+        nan_mask = shamTMS_onset_samples.isna()
+        power_shamTMS_fct = power_shamTMS_fct[:, ~nan_mask.values, :]
+        shamTMS_onset_samples = shamTMS_onset_samples[~nan_mask].to_numpy()
+    else:
+        shamTMS_onset_samples = shamTMS_onset_samples.to_numpy()
+
+    if subject == 'HACKMA':
+        TMS_onset_samples[TMS_onset_samples == 453] = 450
+
+    # shift power to TMS onset
+    n_times = power_TMS_fct.shape[-1]
+    times = np.linspace(-1500, 4500, n_times)  # in ms
+
+    power_TMS_fct_shifted, new_times = shift_fct_to_TMSonset(power_TMS_fct, times, TMS_onset_samples, downsample)
+    power_shamTMS_fct_shifted, _ = shift_fct_to_TMSonset(power_shamTMS_fct, times, shamTMS_onset_samples, downsample)
+
+    # --- dB conversion at trial level (BEFORE averaging across trials) ---
+    tmin = new_times[0]
+    times_this_subj = np.arange(power_TMS_fct_shifted.shape[-1]) * EEG_stream.p.tdel + tmin
+    baseline_idx = np.where((times_this_subj >= baseline[0]) & (times_this_subj <= baseline[1]))[0]
+
+    # baseline: mean power per trial, across baseline window (shape: freq x trial x 1)
+    baseline_TMS_trial = np.nanmean(power_TMS_fct_shifted[:, :, baseline_idx], axis=2, keepdims=True)
+    baseline_sham_trial = np.nanmean(power_shamTMS_fct_shifted[:, :, baseline_idx], axis=2, keepdims=True)
+
+    # dB normalization per trial
+    lpow_TMS_fct_shifted = 10 * np.log10(power_TMS_fct_shifted / baseline_TMS_trial)
+    lpow_shamTMS_fct_shifted = 10 * np.log10(power_shamTMS_fct_shifted / baseline_sham_trial)
+
+    # Digitize latencies into bins 0–8
+    bin_TMS = np.digitize(TMS_onset_samples, latency_bins) - 1
+    bin_sham = np.digitize(shamTMS_onset_samples, latency_bins) - 1
+
+    # Loop over all 9 bins
+    for b in range(n_bins):
+        mask_TMS = bin_TMS == b
+        mask_sham = bin_sham == b
+
+        LPOW_TMS_bin = lpow_TMS_fct_shifted[:, mask_TMS, :]
+        LPOW_sham_bin = lpow_shamTMS_fct_shifted[:, mask_sham, :]
+
+        # Average across trials (axis=1), now in dB space
+        LPOW_TMS_mean = np.nanmean(LPOW_TMS_bin, axis=1, keepdims=True)
+        LPOW_sham_mean = np.nanmean(LPOW_sham_bin, axis=1, keepdims=True)
+
+        # Store per subject
+        POW_TMS_allbins[b].append(LPOW_TMS_mean)
+        POW_sham_allbins[b].append(LPOW_sham_mean)
+
+POW_TMS_allbins = [np.concatenate(x, axis=1) for x in POW_TMS_allbins]
+POW_sham_allbins = [np.concatenate(x, axis=1) for x in POW_sham_allbins]
+
+# POW_TMS_allbins / POW_sham_allbins are now already in dB units (baseline-corrected)
+# each bin: shape (n_freqs, n_subjects, n_times)
+diff_POW_bins = [POW_TMS_allbins[b] - POW_sham_allbins[b] for b in range(n_bins)]
+
+# now baselined_POW_TMS, baselined_POW_sham, diff_POW_bins are in dB units
+# each bin: shape (n_freqs, n_subjects, n_times)
+
+# mask TF of interest
+time_range = (0, 250)
+tmin = new_times[0]
+time_idx = np.where((np.arange(POW_TMS_allbins[0].shape[2])*EEG_stream.p.tdel + tmin >= time_range[0]) & (np.arange(POW_TMS_allbins[0].shape[2])*EEG_stream.p.tdel + tmin <= time_range[1]))[0]
+freqs = np.asarray(EEG_stream.p.freqs)
+freq_idx = np.where((freqs >= 4) & (freqs <= 7))[0]
+
+masked_POW_TMS = [POW_TMS_allbins[b][freq_idx, :, :][:, :, time_idx].transpose(1,0,2) for b in range(n_bins)]
+masked_POW_sham = [POW_sham_allbins[b][freq_idx, :, :][:, :, time_idx].transpose(1,0,2) for b in range(n_bins)]
+masked_POW_diff_bins = [diff_POW_bins[b][freq_idx, :, :][:, :, time_idx].transpose(1,0,2) for b in range(n_bins)]
+
+# mask significant TF points (reuse same significance mask, or load a power-specific one if you have it)
+significant_mask = np.load('significant_mask_positive_signed_fit_TMS_vs_shamTMS_freqs4to7_time0to250ms.npy')
+sig_idx = significant_mask.flatten()
+
+POW_TMS_sig = [masked_POW_TMS[b].reshape(masked_POW_TMS[b].shape[0], -1)[:, sig_idx] for b in range(n_bins)]
+POW_sham_sig = [masked_POW_sham[b].reshape(masked_POW_sham[b].shape[0], -1)[:, sig_idx] for b in range(n_bins)]
+POW_diff_sig = [masked_POW_diff_bins[b].reshape(masked_POW_diff_bins[b].shape[0], -1)[:, sig_idx] for b in range(n_bins)]
+
+POW_TMS_mean = [np.mean(POW_TMS_sig[b], axis=1) for b in range(n_bins)]
+POW_TMS_mean = np.stack(POW_TMS_mean, axis=1)  # shape -> (16, 9)
+POW_sham_mean = [np.mean(POW_sham_sig[b], axis=1) for b in range(n_bins)]
+POW_sham_mean = np.stack(POW_sham_mean, axis=1)  # shape -> (16, 9)
+
+POW_diff_mean = [np.mean(POW_diff_sig[b], axis=1) for b in range(n_bins)]
+
+# %% Figure 6C (power version): Scatter plot of Power vs dprime, one point per participant (averaged across latencies)
+################################################
+# load individual dprime
+data = loadmat("dprime_Dugue_2019.mat")
+dprime_TMS = data['dprime_fef']         # shape (21,9)
+dprime_shamTMS = data['dprime_vertex']  # shape (21,9)
+dprime_shamTMS_ave = np.mean(dprime_shamTMS, axis=1)
+dprime_diff = dprime_TMS - dprime_shamTMS_ave[:, None]  # shape (21,9)
+
+# match participants in dprime_diff with those in POW_diff_array
+idx = np.array(subjects_number) - 1  # convert to 0-based indexing
+dprime_reordered = dprime_diff[idx, :]  # shape (16,9)
+
+# Power (replacing WA)
+POW = np.array(POW_diff_mean)  # shape (9, 16)
+POW = POW.T  # shape (16, 9)
+
+# --- average across latencies (axis=1) to get one value per participant ---
+x = np.mean(POW, axis=1)               # shape (16,)
+y = np.mean(dprime_reordered, axis=1)  # shape (16,)
+
+# Compute Pearson correlation
+pearsons_r, p_value = stats.pearsonr(x, y)
+
+# Linear regression
+slope, intercept, r_val, p_val, std_err = stats.linregress(x, y)
+
+# Generate regression line
+x_fit = np.linspace(np.min(x), np.max(x), 100)
+y_fit = slope * x_fit + intercept
+
+# Compute confidence interval (95%)
+n = len(x)
+t_val = stats.t.ppf(0.975, df=n-2)
+y_pred = slope * x + intercept
+residual_std = np.sqrt(np.sum((y - y_pred)**2) / (n - 2))
+ci = t_val * residual_std * np.sqrt(
+    1/n + (x_fit - np.mean(x))**2 / np.sum((x - np.mean(x))**2)
+)
+
+# scatter plot with regression line and confidence band
+fig = plt.figure(figsize=(4, 5))
+# Scatter
+plt.scatter(x, y, alpha=0.7, color='gray', edgecolor='black', s=60)
+# Regression line
+plt.plot(x_fit, y_fit, linewidth=2, color='black', label=f"Fit: y={slope:.2f}x+{intercept:.2f}")
+# Confidence band
+plt.fill_between(x_fit, y_fit - ci, y_fit + ci, alpha=0.3, color='gray')
+
+# Labels and title
+plt.xlabel("Power (dB, participant mean across latencies)", fontsize=11)
+plt.ylabel("d' (participant mean across latencies)", fontsize=11)
+plt.title(f"r = {pearsons_r:.3f}, p = {p_value:.3e}, n = {n}", fontsize=12)
+
+# Clean up axes for publication
+plt.tick_params(axis='both', which='major', labelsize=10)
+for spine in ['top', 'right']:
+    plt.gca().spines[spine].set_visible(False)
+plt.tight_layout()
+plt.show()
+fig.savefig('Figures/Fig6C_Power_vs_dprime_scatter_subjectlevel.svg', dpi=300)
+fig.savefig('Figures/Fig6C_Power_vs_dprime_scatter_subjectlevel.png', dpi=300)
+
+
+# %% Save power_wide.csv (same shape/structure as WA_wide.csv)
+################################################
+
+latencies = [50, 100, 150, 200, 250, 300, 350, 400, 450]
+lat_cols = [f"lat_{lat}" for lat in latencies]
+
+# POW shape is (16, 9): subjects x latencies, matching WA_diff_mean's shape
+df_POW = pd.DataFrame(POW, columns=lat_cols)
+df_POW.insert(0, 'subject', np.arange(POW.shape[0]))  # 0-based index, matching WA_wide.csv
+
+df_POW.to_csv('power_wide.csv', index=False)
+print(df_POW.head())
 
 # %%

@@ -387,7 +387,7 @@ fig.savefig('Figures/Fig2AB_TF_TMS_vs_Sham_RdBu_r.png', facecolor='white', dpi=3
 fig.savefig('Figures/Fig2AB_TF_TMS_vs_Sham_RdBu_r.svg', facecolor='white', dpi=300)
 
 
-# %% Figure2C: topoplots of power at selected time-frequency window
+# %% Figure 2C: topoplots of power at selected time-frequency window
 ##################################################################
 
 def plot_topo(data, fname, vlim=None, mask=None):
@@ -408,7 +408,7 @@ def plot_topo(data, fname, vlim=None, mask=None):
     cbar.set_label('dB change from baseline')
 
     fig.savefig(fname, dpi=300, bbox_inches='tight')
-    plt.close(fig)
+    plt.show(fig)
 
 # read sensor locations from the first subject's epoch file
 reconst_Epoch_Data_f_ref_fname = preproc_path + EEG_stream.p.sub_strings[0] + '_TMS_Condition_1_preproc.fif'
@@ -542,88 +542,71 @@ for box in boxes:
     vlim = (0, 7.6) if suffix == "436to536ms" else (0, 3.5)        
     plot_topo(pow_TMS_avg, f'Figures/Fig2B_topo_TMS_{suffix}.svg', vlim=vlim, mask=sig_mask_TMS)
     plot_topo(pow_sham_avg, f'Figures/Fig2B_topo_Sham_{suffix}.svg', vlim=vlim, mask=sig_mask_sham)
-    
-# %% Figure 2D: permutation tests
-###################################################
 
-power_TMS_jft = masked_lpow_TMS.transpose(1,0,2)  # subjects x frequencies x timepoints
-power_shamTMS_jft = masked_lpow_shamTMS.transpose(1,0,2)
+# %% Figure 2C (supplement): direct interaction contrast, cluster-based permutation test
+##################################################################
 
-n_conditions = 2
-n_observations = power_TMS_jft.shape[0]  # number of subjects
-pval = 0.05  # arbitrary
-dfn = n_conditions - 1  # degrees of freedom numerator
-dfd = n_observations - n_conditions  # degrees of freedom denominator
-thresh = scipy.stats.f.ppf(1 - pval, dfn=dfn, dfd=dfd)  # F distribution
+# boxes[0] = early window, boxes[1] = late window
+early_box, late_box = boxes[0], boxes[1]
 
-F_obs, clusters, cluster_p_values, H0 = permutation_cluster_test(
-    [power_TMS_jft, power_shamTMS_jft],
-    out_type="mask",
+# stack into (n_subjects, n_sensors) arrays for each condition x window
+rFEF_early  = np.stack(pow_TMS_all[early_box])   # (subj, sensors)
+rFEF_late   = np.stack(pow_TMS_all[late_box])
+Vertex_early = np.stack(pow_sham_all[early_box])
+Vertex_late  = np.stack(pow_sham_all[late_box])
+
+# ---------- 1) Full interaction contrast ----------
+# (rFEF_late - rFEF_early) - (Vertex_late - Vertex_early)
+interaction_contrast = (rFEF_late - rFEF_early) - (Vertex_late - Vertex_early)  # (subj, sensors)
+
+T_obs_int, clusters_int, p_vals_int, _ = permutation_cluster_1samp_test(
+    interaction_contrast,
+    adjacency=adjacency,
     n_permutations=5000,
-    threshold=thresh,
+    tail=0,          # two-tailed: interaction can go either direction
+    threshold=None,
+    seed=42
+)
+
+sig_mask_interaction = np.zeros(T_obs_int.shape, dtype=bool)
+for c, p in zip(clusters_int, p_vals_int):
+    if p <= 0.05:
+        sig_mask_interaction[c] = True
+
+print("Interaction contrast cluster p-values:", p_vals_int)
+
+# plot: mean interaction contrast map with significant cluster masked
+plot_topo(
+    interaction_contrast.mean(axis=0),
+    'Figures/Fig2C_topo_interaction_contrast.svg',
+    vlim=(None, None),   # let it auto-scale, or set symmetric vlim e.g. (-3, 3)
+    mask=sig_mask_interaction
+)
+
+# %% Figure 2C (supplement): Simple effect: rFEF vs Vertex, late window only 
+# useful complement, directly addresses "does condition differ in the late window"
+simple_effect_late = rFEF_late - Vertex_late  # (subj, sensors)
+
+T_obs_simple, clusters_simple, p_vals_simple, _ = permutation_cluster_1samp_test(
+    simple_effect_late,
+    adjacency=adjacency,
+    n_permutations=5000,
     tail=0,
-    seed=np.random.default_rng(seed=42),
+    threshold=None,
+    seed=42
 )
 
-# %% Figure 2D: TF plots with significance mask overlay
-###################################################
+sig_mask_simple = np.zeros(T_obs_simple.shape, dtype=bool)
+for c, p in zip(clusters_simple, p_vals_simple):
+    if p <= 0.05:
+        sig_mask_simple[c] = True
 
-tmin = -200
-times = np.arange(power_TMS_jft.shape[2]) * EEG_stream.p.tdel + tmin
-diff = (power_TMS_jft - power_shamTMS_jft).mean(axis=0)
-signs = np.sign(diff)
-COI = True
+print("rFEF vs Vertex (late window) cluster p-values:", p_vals_simple)
 
-F_obs_plot = np.nan * np.ones_like(F_obs)
-for c, p_val in zip(clusters, cluster_p_values):
-    if p_val <= 0.05:
-        F_obs_plot[c] = F_obs[c] * signs[c]
-
-fig, ax = plt.subplots(1, 1, figsize=(20, 4.5))
-
-t_edges = tmin + np.arange(power_TMS_jft.shape[2] + 1) * EEG_stream.p.tdel  # length = n_times + 1
-f_edges = np.arange(EEG_stream.p.nFrequencies+1)
-
-vmax = np.max(np.abs(F_obs))
-vmin = -vmax
-# plot all TF map in gray
-pcm = ax.pcolormesh(t_edges, f_edges, F_obs, cmap='jet', shading='auto', vmin=vmin, vmax=vmax, alpha=0.3)
-
-max_F = np.nanmax(abs(F_obs_plot))
-# overlay significant clusters in color
-pcm_sig = ax.pcolormesh(t_edges, f_edges, F_obs_plot, cmap='jet', shading='auto', vmin=-vmax, vmax=vmax, alpha=1)
-
-ax.axvline(0, color='k', linestyle='-', linewidth=1, alpha=0.7, zorder=7)
-ax.axvline(min(TMS_latency), color='k', linestyle='-', linewidth=1, alpha=0.7, zorder=7)
-ax.axvline(max(TMS_latency), color='k', linestyle='-', linewidth=1, alpha=0.7, zorder=7)
-
-# add cone of influence
-left_boundary  = min(TMS_latency) - t_half
-right_boundary = max(TMS_latency) + t_half
-y_idx = np.arange(len(freqs)) + 0.5
-ax.plot(
-    left_boundary, y_idx,
-    color='k', linestyle='--',
-    linewidth=1, alpha=0.6, zorder=6
-)
-ax.plot(
-    right_boundary, y_idx,
-    color='k', linestyle='--',
-    linewidth=1, alpha=0.6, zorder=6
+plot_topo(
+    simple_effect_late.mean(axis=0),
+    'Figures/Fig2C_topo_rFEF_vs_Vertex_late.svg',
+    vlim=(None, None),
+    mask=sig_mask_simple
 )
 
-# x axis settings
-xtick_labels = np.arange(int(t_edges[0]), int(t_edges[-1])+1, 200)
-ax.set_xticks(xtick_labels)
-ax.set_xticklabels(xtick_labels)    
-ax.set_xlabel('Time (ms)')
-# y axis settings
-ax.set_ylabel('Frequency (Hz)')
-ax.set_yticks(np.arange(EEG_stream.p.nFrequencies)[::4] + 0.5)
-ax.set_yticklabels(EEG_stream.p.freqs[::4])
-fig.colorbar(pcm, ax=ax)
-
-fig.savefig('Figures/Fig2D_TF_TMS_minus_Sham.png', facecolor='white', transparent=False)
-fig.savefig('Figures/Fig2D_TF_TMS_minus_Sham.svg', facecolor='white', transparent=False)
-
-# %%
