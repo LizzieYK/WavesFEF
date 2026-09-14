@@ -116,14 +116,17 @@ Main figures:
 08_WavesFEF_TMS_search_plot_Fig3AB.py
 09_WavesFEF_TMS_search_plot_Fig4AB.py
 10_WavesFEF_TMS_search_plot_Fig5ABC.py
+10_WavesFEF_TMS_search_plot_Fig5ABC_alpha.py
+10_WavesFEF_TMS_search_plot_Fig5ABC_preTMS.py
 11_WavesFEF_TMS_search_plot_Fig6ABC.py
 ```
 
 Supplementary figures:
 
 ```
-12_WavesFEF_TMS_search_plot_SuppFigs123.py
-13_WavesFEF_TMS_search_plot_SuppFigs45.py
+12_WavesFEF_TMS_search_plot_SuppFigs15.py
+13_WavesFEF_TMS_search_plot_SuppFigs78.py
+14_WavesFEF_TMS_search_plot_SuppFigs246.py
 ```
 
 ---
